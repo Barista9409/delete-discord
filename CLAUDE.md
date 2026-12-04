@@ -38,3 +38,6 @@
 ## 環境メモ
 - Android ChromeはブックマークレットのjavascriptをブロックするためKiwi Browser+Tampermonkeyが代替手段(userscript版)。
 - ユーザー方針: 環境構築・ビルドはなるべくClaude側で完結させ、手作業を最小にする。説明は日本語で簡潔に(スマホで読む)。
+
+## 重要データの控え
+重要なデータ(署名鍵の情報、Secretsの名前、パッケージ名、リリース手順、外部データとライセンス、大事な決めごと)が変わったら、Barista9409/Keywords の apps/discordcleaner/README.md(Secretsの値は SECRETS.md)も更新する。
