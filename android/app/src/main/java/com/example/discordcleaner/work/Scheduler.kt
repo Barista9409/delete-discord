@@ -1,6 +1,9 @@
 package com.example.discordcleaner.work
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -29,10 +32,53 @@ import kotlin.random.Random
  */
 object Scheduler {
     private const val TICKER = "schedule-ticker"
+    private const val ALARM_REQ = 7301
 
     fun ensureTicker(context: Context) {
         val req = PeriodicWorkRequestBuilder<TickWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(TICKER, ExistingPeriodicWorkPolicy.KEEP, req)
+        rearmAlarm(context)
+    }
+
+    private fun alarmPending(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, ALARM_REQ, Intent(context, ScheduleAlarmReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    /** 次に実行すべき時刻にAlarmManagerで起こす(Doze中でも発火)。保存・起動・再起動・発火のたびに組み直す。 */
+    fun rearmAlarm(context: Context) {
+        val store = Store.get(context)
+        val now = System.currentTimeMillis()
+        var soonest = Long.MAX_VALUE
+        for (r in store.routines.value) {
+            if (!r.isScheduled) continue
+            val due = r.nextRunAt ?: nextRun(r.schedule, now).also { store.upsertRoutine(r.copy(nextRunAt = it)) }
+            if (due < soonest) soonest = due
+        }
+        val am = context.getSystemService(AlarmManager::class.java) ?: return
+        val pi = alarmPending(context)
+        if (soonest == Long.MAX_VALUE) { runCatching { am.cancel(pi) }; return }
+        val at = soonest.coerceAtLeast(now + 15_000L)
+        // 正確アラーム権限が不要で、Dozeでも発火する方式
+        runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) }
+    }
+
+    /** 予定時刻を過ぎたルーチンを起動し、次回時刻を決め直してアラームも組み直す。 */
+    fun checkDue(context: Context) {
+        val store = Store.get(context)
+        val now = System.currentTimeMillis()
+        for (r in store.routines.value) {
+            if (!r.isScheduled) continue
+            val due = r.nextRunAt
+            if (due == null) { store.upsertRoutine(prepare(r, now)); continue }
+            if (due <= now) {
+                com.example.discordcleaner.data.DebugLog.d("sched", "予定時刻到来: ${r.name}")
+                enqueueScheduled(context, r, due)
+                store.upsertRoutine(r.copy(nextRunAt = nextRun(r.schedule, now)))
+            }
+        }
+        rearmAlarm(context)
     }
 
     /** ルーチン保存時に呼ぶ。次回予定を決め直す。 */
@@ -106,20 +152,10 @@ object Scheduler {
         WorkManager.getInstance(context).cancelUniqueWork("sched-$routineId")
     }
 
+    // 予備の見回り(15分ごと)。主役は AlarmManager。
     class TickWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
         override suspend fun doWork(): Result {
-            val store = Store.get(applicationContext)
-            val now = System.currentTimeMillis()
-            for (r in store.routines.value) {
-                if (!r.isScheduled) continue
-                val due = r.nextRunAt
-                if (due == null) { store.upsertRoutine(prepare(r, now)); continue }
-                if (due <= now) {
-                    com.example.discordcleaner.data.DebugLog.d("sched", "予定時刻到来: ${r.name}")
-                    enqueueScheduled(applicationContext, r, due)
-                    store.upsertRoutine(r.copy(nextRunAt = nextRun(r.schedule, now)))
-                }
-            }
+            checkDue(applicationContext)
             return Result.success()
         }
     }

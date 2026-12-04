@@ -122,6 +122,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.upsertRoutine(prepared)
         if (!prepared.isScheduled) Scheduler.cancelScheduled(getApplication(), prepared.id)
         Scheduler.ensureTicker(getApplication())
+        Scheduler.rearmAlarm(getApplication())
     }
 
     fun setEnabled(r: Routine, on: Boolean) = saveRoutine(r.copy(enabled = on))
@@ -129,6 +130,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteRoutine(r: Routine) {
         Scheduler.cancelScheduled(getApplication(), r.id)
         store.removeRoutine(r.id)
+        Scheduler.rearmAlarm(getApplication())
     }
 
     fun removeAccount(a: Account) {
