@@ -158,36 +158,47 @@ fun RunningScreen(vm: AppViewModel, s: Screen.Running) {
     }
     Column(Modifier.fillMaxSize()) {
         Bar(title, onBack = { vm.back() }) { d?.getString(RunWorker.P_ACCOUNT)?.let { Text("$it  ", color = C.muted) } }
-        Column(
-            Modifier.weight(1f).padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            // 完了・停止・エラー時は上下中央にまとめる
-            verticalArrangement = Arrangement.spacedBy(12.dp, if (st?.isFinished == true) Alignment.CenterVertically else Alignment.Top),
-        ) {
+        @Composable
+        fun Ring(determinate: Boolean, fraction: Float, accent: Boolean, big: String, cap: String) {
             Box(Modifier.size(180.dp).padding(8.dp), contentAlignment = Alignment.Center) {
-                if (phase == "DELETE" || st?.isFinished == true) {
-                    CircularProgressIndicator(
-                        progress = { if (total > 0) done.toFloat() / total else if (st?.isFinished == true) 1f else 0f },
-                        modifier = Modifier.fillMaxSize(), color = C.mint, trackColor = C.raised, strokeWidth = 12.dp,
-                    )
-                } else CircularProgressIndicator(Modifier.fillMaxSize(), color = C.accent, trackColor = C.raised, strokeWidth = 12.dp)
+                if (determinate) CircularProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxSize(), color = C.mint, trackColor = C.raised, strokeWidth = 12.dp)
+                else CircularProgressIndicator(Modifier.fillMaxSize(), color = if (accent) C.accent else C.mint, trackColor = C.raised, strokeWidth = 12.dp)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (phase == "SCAN") "$found" else "$del", fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                    Caption(if (phase == "SCAN") "件見つかりました" else if (total > 0) "/ $total 件削除" else "件削除")
+                    Text(big, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                    Caption(cap)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("● 削除 $del", color = C.mint, fontSize = 13.sp)
-                Text("● スキップ $skip", color = C.muted, fontSize = 13.sp)
-                Text("● エラー $fail", color = if (fail > 0) C.danger else C.muted, fontSize = 13.sp)
+        }
+        @Composable
+        fun Stats() = Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("● 削除 $del", color = C.mint, fontSize = 13.sp)
+            Text("● スキップ $skip", color = C.muted, fontSize = 13.sp)
+            Text("● エラー $fail", color = if (fail > 0) C.danger else C.muted, fontSize = 13.sp)
+        }
+
+        if (st?.isFinished == true) {
+            // 完了・停止・エラー: 画面の上下中央に置く
+            Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Ring(true, if (total > 0) done.toFloat() / total else 1f, false, "$del", if (total > 0) "/ $total 件削除" else "件削除")
+                    Stats()
+                    if (st == WorkInfo.State.FAILED) Text(info?.outputData?.getString(RunWorker.P_ERROR) ?: "", color = C.danger, textAlign = TextAlign.Center)
+                }
             }
-            if (current.isNotEmpty() && st?.isFinished != true) Panel { Caption("いま"); Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (phase == "DELETE" && total > 0 && st?.isFinished != true) {
-                LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth(), color = C.mint, trackColor = C.raised)
+        } else {
+            // 実行中: 上から順に
+            Column(Modifier.weight(1f).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (phase == "DELETE") Ring(true, if (total > 0) done.toFloat() / total else 0f, false, "$del", if (total > 0) "/ $total 件削除" else "件削除")
+                else if (phase == "SCAN") Ring(false, 0f, false, "$found", "件見つかりました")
+                else Ring(false, 0f, true, "$del", "件削除")
+                Stats()
+                if (current.isNotEmpty()) Panel { Caption("いま"); Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (phase == "DELETE" && total > 0) {
+                    LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth(), color = C.mint, trackColor = C.raised)
+                }
+                if (st == WorkInfo.State.ENQUEUED || phase == "WAIT") Caption("ほかの削除が終わるのを待っています", Modifier.fillMaxWidth())
+                Caption("この画面を閉じても続きます(通知から停止できます)")
             }
-            if (st == WorkInfo.State.FAILED) Text(info?.outputData?.getString(RunWorker.P_ERROR) ?: "", color = C.danger, textAlign = TextAlign.Center)
-            if (st == WorkInfo.State.ENQUEUED || phase == "WAIT") Caption("ほかの削除が終わるのを待っています", Modifier.fillMaxWidth())
-            if (st?.isFinished != true) Caption("この画面を閉じても続きます(通知から停止できます)")
         }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (st?.isFinished == true) BigButton("ホームへ", { vm.tab(Screen.Home) })
