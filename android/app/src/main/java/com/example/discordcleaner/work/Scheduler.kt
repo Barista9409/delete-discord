@@ -75,7 +75,7 @@ object Scheduler {
             if (due <= now) {
                 com.example.discordcleaner.data.DebugLog.d("sched", "予定時刻到来: ${r.name}")
                 enqueueScheduled(context, r, due)
-                store.upsertRoutine(r.copy(nextRunAt = nextRun(r.schedule, now)))
+                store.upsertRoutine(r.copy(nextRunAt = nextAfterRun(r.schedule, due, now)))
             }
         }
         rearmAlarm(context)
@@ -101,6 +101,14 @@ object Scheduler {
         val jitter = if (s.jitterMin > 0) Random.nextLong(-s.jitterMin * 60_000L, s.jitterMin * 60_000L) else 0L
         return (c.timeInMillis + jitter).coerceAtLeast(from + 60_000L)
     }
+
+    /**
+     * 実行済みの予定 due の「次の回」の時刻。
+     * 揺らぎで指定時刻より早く動いた場合、now から探すと同じ日の指定時刻がまた選ばれて二重に動く。
+     * 指定時刻は遅くとも due + 揺らぎ幅 なので、その後から探す。
+     */
+    fun nextAfterRun(s: Schedule, due: Long, now: Long): Long =
+        nextRun(s, maxOf(now, due + s.jitterMin.coerceAtLeast(0) * 60_000L))
 
     private fun matches(s: Schedule, c: Calendar): Boolean = when (s.repeat) {
         Repeat.MANUAL -> false
